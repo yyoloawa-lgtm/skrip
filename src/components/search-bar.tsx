@@ -52,7 +52,7 @@ export function SearchBar() {
       {/* Search row: stacks on mobile, side by side on sm+ */}
       <div className="flex flex-col gap-2 sm:flex-row">
         <select
-          className="h-12 sm:h-14 w-full sm:w-1/4 rounded-full border border-input bg-background px-4 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="h-10 sm:h-12 w-full sm:w-1/4 rounded-lg border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring transition-colors"
           value={searchType}
           onChange={(e) => {
             setSearchType(e.target.value);
@@ -65,11 +65,11 @@ export function SearchBar() {
         </select>
 
         <div className="relative flex items-center w-full sm:w-3/4">
-          <Search className="absolute left-4 h-5 w-5 text-muted-foreground" />
+          <Search className="absolute left-3.5 h-4 w-4 sm:h-5 sm:w-5 text-muted-foreground" />
           <input
             type="text"
             placeholder="Ketik topik penelitian..."
-            className="h-12 sm:h-14 w-full rounded-full border border-input bg-background pl-12 pr-24 text-sm sm:text-base shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="h-10 sm:h-12 w-full rounded-lg border border-input bg-background pl-10 pr-20 text-sm sm:text-base shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -78,23 +78,23 @@ export function SearchBar() {
           />
           <button
             type="submit"
-            className="absolute right-2 h-9 sm:h-10 rounded-full bg-primary px-4 sm:px-6 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            className="absolute right-1.5 h-7 sm:h-9 rounded-md bg-primary px-3 sm:px-5 text-xs sm:text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             Cari
           </button>
         </div>
       </div>
 
-      {/* Filter row: wraps cleanly on mobile */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      {/* Filter row: single line */}
+      <div className="flex items-center justify-between gap-2 px-1 overflow-x-auto whitespace-nowrap w-full scrollbar-hide">
+        <div className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm text-muted-foreground">
           <span className="font-medium text-foreground">Filter:</span>
           <input
             type="number"
             min="1900"
             max={currentYear}
             placeholder="Dari"
-            className="h-9 w-20 sm:w-28 rounded-md border border-input bg-transparent px-2 sm:px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="h-8 w-16 sm:h-9 sm:w-28 rounded-md border border-input bg-transparent px-1 sm:px-3 py-1 text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             value={startYear}
             onChange={(e) => {
               setStartYear(e.target.value);
@@ -107,7 +107,7 @@ export function SearchBar() {
             min="1900"
             max={currentYear}
             placeholder="Sampai"
-            className="h-9 w-20 sm:w-28 rounded-md border border-input bg-transparent px-2 sm:px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="h-8 w-16 sm:h-9 sm:w-28 rounded-md border border-input bg-transparent px-1 sm:px-3 py-1 text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             value={endYear}
             onChange={(e) => {
               setEndYear(e.target.value);
@@ -116,10 +116,10 @@ export function SearchBar() {
           />
         </div>
 
-        <label className="flex items-center gap-2 cursor-pointer text-sm font-medium text-foreground hover:text-primary transition-colors">
+        <label className="flex items-center gap-1 sm:gap-2 cursor-pointer text-xs sm:text-sm font-medium text-foreground hover:text-primary transition-colors shrink-0">
           <input
             type="checkbox"
-            className="h-4 w-4 rounded border-input accent-primary"
+            className="h-3 w-3 sm:h-4 sm:w-4 rounded border-input accent-primary"
             checked={useAI}
             onChange={(e) => {
               setUseAI(e.target.checked);

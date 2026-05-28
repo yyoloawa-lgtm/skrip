@@ -18,7 +18,7 @@ function decodeAbstract(invertedIndex: Record<string, number[]> | null): string 
     .slice(0, 300);
 }
 
-// Initialize Gemini
+// Initialize Gemini (Gemini 1.5 Flash has a very high free limit: 15 req/min, 1500 req/day)
 const genAI = process.env.GEMINI_API_KEY ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY) : null;
 
 async function translateQueryWithAI(rawQuery: string): Promise<string> {
@@ -29,7 +29,7 @@ async function translateQueryWithAI(rawQuery: string): Promise<string> {
 "${rawQuery}"
 
 Tugas Anda:
-Terjemahkan kalimat di atas menjadi 1-3 kata kunci akademis singkat (bahasa Indonesia atau Inggris) yang sangat akurat untuk dicari di database jurnal (seperti Google Scholar atau OpenAlex).
+Terjemahkan kalimat di atas menjadi 1-3 kata kunci akademis singkat (bahasa Indonesia) yang sangat akurat untuk dicari di database jurnal.
 Abaikan bahasa gaul, kata sambung, angka bab (seperti "bab 3", "bab 2"), atau kata tanya.
 Hanya balas dengan kata kunci tersebut. Jangan beri penjelasan apapun.
 
@@ -43,7 +43,6 @@ Output: pengelolaan sampah OR metode penelitian sampah
 
     const result = await model.generateContent(prompt);
     const text = result.response.text().trim();
-    // Bersihkan karakter aneh jika AI menambahkan quotes
     return text.replace(/^["']|["']$/g, '');
   } catch (error) {
     console.error("Gemini AI Translation Error:", error);
@@ -66,6 +65,10 @@ export async function GET(request: NextRequest) {
 
   let originalQuery = query;
   let translatedByAI = false;
+
+  // Cek apakah query mengandung "bab 1", "bab 2", dsb
+  const babMatch = originalQuery.match(/(bab\s*\d+)/i);
+  const requestedBab = babMatch ? babMatch[1].toLowerCase() : null;
 
   try {
     // 1. Jika mode AI diaktifkan, terjemahkan kueri
@@ -96,46 +99,140 @@ export async function GET(request: NextRequest) {
 
     const filterString = filters.join(",");
 
-    const response = await axios.get("https://api.openalex.org/works", {
+    // --- Fetch OpenAlex ---
+    const openAlexPromise = axios.get("https://api.openalex.org/works", {
       params: {
         filter: filterString,
         page,
         per_page: 10,
         sort: "relevance_score:desc",
       },
+    }).then(res => res.data).catch(err => {
+      console.error("OpenAlex Error:", err.message);
+      return { results: [], meta: { count: 0 } };
     });
 
-    const data = response.data;
+    // --- Fetch Crossref ---
+    const crossrefParams: any = {
+      rows: 10,
+      offset: (parseInt(page as string) - 1) * 10,
+      select: "DOI,title,author,published,container-title,URL,is-referenced-by-count,abstract"
+    };
 
-    // Format the response
-    const formattedResults = data.results.map((work: any) => ({
-      id: work.id,
-      title: work.title,
-      year: work.publication_year,
-      source: work.primary_location?.source?.display_name || "Unknown Source",
-      url: work.primary_location?.landing_page_url || work.id,
-      authors: work.authorships
-        ?.slice(0, 5)
-        .map((a: any) => a.author.display_name)
-        .join(", ") + (work.authorships?.length > 5 ? " et al." : ""),
-      snippet: decodeAbstract(work.abstract_inverted_index) || "Abstrak tidak tersedia.",
-      citationCount: work.cited_by_count || 0,
-      doi: work.doi || null,
-    }));
+    if (searchType === "title") {
+      crossrefParams["query.title"] = query;
+    } else if (searchType === "abstract") {
+      crossrefParams["query.abstract"] = query;
+    } else {
+      crossrefParams.query = query;
+    }
+
+    const crFilters = [];
+    if (startYear) crFilters.push(`from-pub-date:${startYear}-01-01`);
+    if (endYear) crFilters.push(`until-pub-date:${endYear}-12-31`);
+    if (crFilters.length > 0) {
+      crossrefParams.filter = crFilters.join(",");
+    }
+
+    const crossrefPromise = axios.get("https://api.crossref.org/works", {
+      params: crossrefParams
+    }).then(res => res.data.message).catch(err => {
+      console.error("Crossref Error:", err.message);
+      return { items: [], "total-results": 0 };
+    });
+
+    // Wait for both APIs
+    const [openAlexData, crossrefData] = await Promise.all([openAlexPromise, crossrefPromise]);
+
+    // Function to rewrite URL if a specific "bab" was requested
+    const getFinalUrl = (originalUrl: string, title: string) => {
+      if (requestedBab) {
+        // Buat pencarian google spesifik untuk PDF file "bab X" dari jurnal tersebut
+        return `https://www.google.com/search?q=filetype:pdf+"${requestedBab}"+"${encodeURIComponent(title)}"`;
+      }
+      return originalUrl;
+    };
+
+    // Format OpenAlex Results
+    const oaResults = openAlexData.results.map((work: any) => {
+      const title = work.title || "No Title";
+      const rawUrl = work.primary_location?.landing_page_url || work.id;
+      return {
+        id: work.id,
+        title,
+        year: work.publication_year,
+        source: work.primary_location?.source?.display_name || "Unknown Source",
+        url: getFinalUrl(rawUrl, title),
+        authors: work.authorships
+          ?.slice(0, 5)
+          .map((a: any) => a.author.display_name)
+          .join(", ") + (work.authorships?.length > 5 ? " et al." : ""),
+        snippet: decodeAbstract(work.abstract_inverted_index) || "Abstrak tidak tersedia.",
+        citationCount: work.cited_by_count || 0,
+        doi: work.doi || null,
+        sourceName: "OpenAlex"
+      };
+    });
+
+    // Format Crossref Results
+    const crResults = (crossrefData.items || []).map((item: any) => {
+      let year = null;
+      if (item.published && item.published["date-parts"] && item.published["date-parts"][0]) {
+        year = item.published["date-parts"][0][0];
+      }
+      let authors = "";
+      if (item.author) {
+        authors = item.author.slice(0, 5).map((a: any) => {
+          return a.given ? `${a.given} ${a.family}` : a.family;
+        }).join(", ") + (item.author.length > 5 ? " et al." : "");
+      }
+
+      let snippet = "Abstrak tidak tersedia.";
+      if (item.abstract) {
+        snippet = item.abstract.replace(/<[^>]+>/g, '').slice(0, 300);
+      }
+
+      const title = item.title ? item.title[0] : "No Title";
+      const rawUrl = item.URL || (item.DOI ? `https://doi.org/${item.DOI}` : "");
+
+      return {
+        id: item.URL || item.DOI || Math.random().toString(),
+        title,
+        year: year || 0,
+        source: item["container-title"] ? item["container-title"][0] : "Crossref",
+        url: getFinalUrl(rawUrl, title),
+        authors: authors,
+        snippet: snippet,
+        citationCount: item["is-referenced-by-count"] || 0,
+        doi: item.DOI ? `https://doi.org/${item.DOI}` : null,
+        sourceName: "Crossref"
+      };
+    }).filter((r: any) => r.title !== "No Title");
+
+    // Combine and interleave results
+    const mergedResults = [];
+    const maxLength = Math.max(oaResults.length, crResults.length);
+    for (let i = 0; i < maxLength; i++) {
+      if (oaResults[i]) mergedResults.push(oaResults[i]);
+      if (crResults[i]) mergedResults.push(crResults[i]);
+    }
+
+    const totalCount = (openAlexData.meta?.count || 0) + (crossrefData["total-results"] || 0);
 
     return NextResponse.json({
-      results: formattedResults,
+      results: mergedResults,
       meta: {
-        count: data.meta.count,
-        page: data.meta.page,
-        per_page: data.meta.per_page,
+        count: totalCount,
+        page: parseInt(page as string),
+        per_page: 20,
         originalQuery: originalQuery,
         actualQuery: query,
         translatedByAI: translatedByAI,
+        requestedBab: requestedBab // We can pass this back to UI if needed
       },
     });
   } catch (error) {
-    console.error("OpenAlex API Error:", error);
+    console.error("API Fetch Error:", error);
     return NextResponse.json({ error: "Failed to fetch data" }, { status: 500 });
   }
 }

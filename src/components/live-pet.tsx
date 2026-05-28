@@ -39,11 +39,54 @@ export function LivePet() {
       width: "32px",
       height: "32px",
       position: "fixed",
-      pointerEvents: "none",
+      pointerEvents: "auto",
+      cursor: "pointer",
       imageRendering: "pixelated",
       zIndex: "9999",
       backgroundImage: "url('/cat/oneko.gif')",
     });
+
+    // ── Speech Bubble ──────────────────────────────────────────────────
+    const bubble = document.createElement("div");
+    Object.assign(bubble.style, {
+      position: "absolute",
+      bottom: "100%",
+      left: "50%",
+      transform: "translateX(-50%)",
+      backgroundColor: "white",
+      color: "black",
+      border: "1px solid #ccc",
+      borderRadius: "8px",
+      padding: "2px 6px",
+      fontSize: "10px",
+      fontWeight: "500",
+      fontFamily: "sans-serif",
+      whiteSpace: "nowrap",
+      pointerEvents: "none",
+      opacity: "0",
+      transition: "opacity 0.2s",
+      boxShadow: "0px 2px 4px rgba(0,0,0,0.2)",
+      marginBottom: "2px",
+      zIndex: "10000",
+    });
+
+    // Tail for speech bubble
+    const bubbleTail = document.createElement("div");
+    Object.assign(bubbleTail.style, {
+      content: "''",
+      position: "absolute",
+      bottom: "-4px",
+      left: "50%",
+      transform: "translateX(-50%)",
+      borderWidth: "4px 4px 0",
+      borderStyle: "solid",
+      borderColor: "white transparent transparent transparent",
+      display: "block",
+      width: "0",
+    });
+    bubble.appendChild(bubbleTail);
+    neko.appendChild(bubble);
+
     document.body.appendChild(neko);
 
     // ── State ──────────────────────────────────────────────────────────
@@ -56,6 +99,9 @@ export function LivePet() {
     let idleAnimation: string | null = null;
     let idleAnimationFrame = 0;
     const nekoSpeed = 10;
+    
+    let speechTimeout: number | null = null;
+    let isSleeping = false;
 
     // ── Helpers ────────────────────────────────────────────────────────
     function setSprite(name: string, frame: number) {
@@ -66,10 +112,37 @@ export function LivePet() {
     function resetIdleAnimation() {
       idleAnimation = null;
       idleAnimationFrame = 0;
+      isSleeping = false;
+      bubble.style.opacity = "0"; // clear Zzz
+    }
+
+    function showSpeech(text: string, duration = 2000) {
+      // Don't interrupt sleep with casual chatter unless clicked
+      if (isSleeping && duration !== 0 && text !== "Zzz...") return;
+      
+      // Update text while keeping tail
+      bubble.innerText = text;
+      bubble.appendChild(bubbleTail);
+      
+      bubble.style.opacity = "1";
+      if (speechTimeout) window.clearTimeout(speechTimeout);
+      
+      if (duration > 0) {
+        speechTimeout = window.setTimeout(() => {
+          bubble.style.opacity = "0";
+        }, duration);
+      }
     }
 
     function idle() {
       idleTime++;
+
+      if (idleTime === 10) {
+        if (Math.random() > 0.5) {
+          const idleTexts = ["Meong...", "Bosan...", "Hoam...", "Semangat ya!", "Lagi cari jurnal apa?", "Fokus ngerjainnya!", "Jangan menyerah!"];
+          showSpeech(idleTexts[Math.floor(Math.random() * idleTexts.length)]);
+        }
+      }
 
       // Every 20 frames while idle, decide an animation
       if (
@@ -88,6 +161,10 @@ export function LivePet() {
             setSprite("tired", 0);
           } else {
             setSprite("sleeping", Math.floor(idleAnimationFrame / 4));
+            if (!isSleeping) {
+              isSleeping = true;
+              showSpeech("Zzz...", 0); // stays until wakes up
+            }
             if (idleAnimationFrame > 192) {
               resetIdleAnimation();
             }
@@ -126,6 +203,20 @@ export function LivePet() {
         return;
       }
 
+      if (idleTime > 0) {
+        // Waking up / started moving
+        if (isSleeping) {
+           showSpeech("Eh?", 1500);
+        } else if (Math.random() > 0.8) {
+           const runTexts = ["Tunggu!", "Lariii...", "Wusss!"];
+           showSpeech(runTexts[Math.floor(Math.random() * runTexts.length)], 1500);
+        }
+        isSleeping = false;
+        if (speechTimeout === null && bubble.innerText === "Zzz...") {
+           bubble.style.opacity = "0";
+        }
+      }
+
       idleAnimation = null;
       idleAnimationFrame = 0;
       idleTime = 0;
@@ -151,10 +242,16 @@ export function LivePet() {
       neko.style.top  = `${nekoPosY - 16}px`;
     }
 
-    // ── Mouse tracking ─────────────────────────────────────────────────
+    // ── Mouse tracking & Clicks ────────────────────────────────────────
     function onMouseMove(e: MouseEvent) {
       mousePosX = e.clientX;
       mousePosY = e.clientY;
+    }
+    
+    function onClick() {
+      const clickTexts = ["Purr...", "Meow!", "Jangan sentuh!", "Nyaw?", "Semangat!"];
+      isSleeping = false;
+      showSpeech(clickTexts[Math.floor(Math.random() * clickTexts.length)], 2000);
     }
 
     // Start the cat at the center of the screen
@@ -164,12 +261,14 @@ export function LivePet() {
     neko.style.top  = `${nekoPosY - 16}px`;
 
     document.addEventListener("mousemove", onMouseMove);
+    neko.addEventListener("click", onClick);
     rafId = requestAnimationFrame(frame);
 
     // ── Cleanup ────────────────────────────────────────────────────────
     return () => {
       cancelAnimationFrame(rafId);
       document.removeEventListener("mousemove", onMouseMove);
+      neko.removeEventListener("click", onClick);
       neko.remove();
     };
   }, []);

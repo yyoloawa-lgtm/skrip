@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Bookmark, BookmarkX, ExternalLink, Quote } from "lucide-react";
+import { CitationExport, BulkCitationExport } from "@/components/citation-export";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -38,19 +39,22 @@ export default function BookmarksPage() {
 
   return (
     <div className="container mx-auto max-w-4xl px-4 py-10">
-      <div className="mb-8 flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight">Jurnal Tersimpan</h1>
-          <p className="mt-1 text-muted-foreground">
-            {bookmarks.length} jurnal tersimpan di perangkat ini.
-          </p>
+      <div className="mb-8">
+        <div className="flex flex-row items-center justify-between gap-2">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Jurnal Tersimpan</h1>
+          <div className="flex items-center gap-2">
+            <BulkCitationExport items={bookmarks} />
+            <Link
+              href="/"
+              className="shrink-0 inline-flex h-8 items-center justify-center rounded-md border border-input bg-transparent px-3 text-xs sm:text-sm font-medium transition-colors hover:bg-accent"
+            >
+              ← Kembali Cari
+            </Link>
+          </div>
         </div>
-        <Link
-          href="/"
-          className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-transparent px-4 text-sm font-medium transition-colors hover:bg-accent"
-        >
-          ← Kembali Cari
-        </Link>
+        <p className="mt-1 text-sm sm:text-base text-muted-foreground">
+          {bookmarks.length} jurnal tersimpan di perangkat ini.
+        </p>
       </div>
 
       {bookmarks.length === 0 ? (
@@ -124,6 +128,8 @@ export default function BookmarksPage() {
                     <BookmarkX className="mr-2 h-4 w-4" />
                     Hapus
                   </button>
+
+                  <CitationExport item={result} />
                 </div>
               </motion.article>
             ))}

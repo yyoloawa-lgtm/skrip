@@ -3,6 +3,7 @@
 import { Suspense } from "react";
 import { motion } from "framer-motion";
 import { SearchBar } from "./search-bar";
+import { SearchHistory } from "./search-history";
 import { Heart, BookOpen } from "lucide-react";
 
 function SearchBarFallback() {
@@ -59,6 +60,11 @@ export function Hero() {
           <SearchBar />
         </Suspense>
       </motion.div>
+
+      {/* Search History */}
+      <Suspense fallback={null}>
+        <SearchHistory />
+      </Suspense>
 
       {/* Soft personal stats */}
       <motion.div

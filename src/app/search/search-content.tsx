@@ -4,6 +4,8 @@ import { useEffect, useState, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import { SearchBar } from "@/components/search-bar";
 import { Bookmark, BookmarkCheck, ExternalLink, Quote, ChevronLeft, ChevronRight } from "lucide-react";
+import { CitationExport } from "@/components/citation-export";
+import { addToSearchHistory } from "@/components/search-history";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -59,8 +61,8 @@ export default function SearchContent() {
     translatedByAI: boolean;
   } | null>(null);
 
-  const PER_PAGE = 10;
-  const totalPages = Math.min(Math.ceil(totalCount / PER_PAGE), 100); // OpenAlex max 1000 results
+  const PER_PAGE = 20;
+  const totalPages = Math.min(Math.ceil(totalCount / PER_PAGE), 100); // Max pages
 
   // Load bookmarks from localStorage
   useEffect(() => {
@@ -96,6 +98,9 @@ export default function SearchContent() {
         actualQuery: res.data.meta.actualQuery,
         translatedByAI: res.data.meta.translatedByAI,
       });
+
+      // Save to search history
+      addToSearchHistory(query, searchType !== "default" ? searchType : undefined);
     } catch (err) {
       setError("Gagal memuat hasil pencarian. Coba lagi beberapa saat.");
       console.error(err);
@@ -187,7 +192,7 @@ export default function SearchContent() {
                 Tidak ada jurnal untuk <strong className="text-foreground">"{translatedMeta.actualQuery}"</strong> di {searchTypeLabel[searchType]}.
               </p>
               <p className="text-sm mt-1 bg-primary/10 text-primary py-1 px-3 rounded-md inline-block">
-                ✨ Diterjemahkan oleh AI dari: "{translatedMeta.originalQuery}"
+                Diterjemahkan oleh AI dari: "{translatedMeta.originalQuery}"
               </p>
             </div>
           ) : (
@@ -218,10 +223,10 @@ export default function SearchContent() {
                 <span> • tahun <span className="font-semibold text-foreground">{startYear || "~"} – {endYear || "sekarang"}</span></span>
               )}
             </p>
-            
+
             {translatedMeta?.translatedByAI && (
               <p className="mt-2 text-xs font-medium text-primary bg-primary/10 inline-flex items-center px-2 py-1 rounded">
-                ✨ Diterjemahkan oleh AI dari: &quot;{translatedMeta.originalQuery}&quot;
+                Diterjemahkan oleh AI dari: &quot;{translatedMeta.originalQuery}&quot;
               </p>
             )}
           </div>
@@ -255,9 +260,9 @@ export default function SearchContent() {
                     {result.year && <><span>•</span><span>{result.year}</span></>}
                     {result.citationCount > 0 && (
                       <><span>•</span>
-                      <span className="flex items-center gap-1">
-                        <Quote className="h-3 w-3" /> {result.citationCount.toLocaleString()} sitasi
-                      </span></>
+                        <span className="flex items-center gap-1">
+                          <Quote className="h-3 w-3" /> {result.citationCount.toLocaleString()} sitasi
+                        </span></>
                     )}
                   </div>
 
@@ -304,6 +309,8 @@ export default function SearchContent() {
                         <><Bookmark className="mr-2 h-4 w-4" /> Simpan</>
                       )}
                     </button>
+
+                    <CitationExport item={result} />
                   </div>
                 </motion.article>
               ))}
@@ -329,11 +336,10 @@ export default function SearchContent() {
                   <button
                     key={p}
                     onClick={() => goToPage(p as number)}
-                    className={`inline-flex h-9 w-9 items-center justify-center rounded-md border text-sm font-medium transition-colors ${
-                      currentPage === p
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-input bg-transparent hover:bg-accent"
-                    }`}
+                    className={`inline-flex h-9 w-9 items-center justify-center rounded-md border text-sm font-medium transition-colors ${currentPage === p
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-input bg-transparent hover:bg-accent"
+                      }`}
                   >
                     {p}
                   </button>
