@@ -1,68 +1,433 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Bookmark, BookmarkX, ExternalLink, Quote } from "lucide-react";
+import { useEffect, useState, useCallback } from "react";
+import {
+  Bookmark,
+  BookmarkX,
+  ExternalLink,
+  Quote,
+  FolderPlus,
+  Folder as FolderIcon,
+  FolderOpen,
+  Pencil,
+  Trash2,
+  Check,
+  X,
+  ChevronRight,
+  MoveRight,
+} from "lucide-react";
 import { CitationExport, BulkCitationExport } from "@/components/citation-export";
+import { NoteEditor } from "@/components/note-editor";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
+import {
+  getBookmarks,
+  getBookmarkIds,
+  getFolders,
+  getFolderMap,
+  getFolderCounts,
+  getJournalsByFolder,
+  removeBookmark,
+  createFolder,
+  deleteFolder,
+  renameFolder,
+  moveToFolder,
+  FOLDER_COLORS,
+  FOLDER_COLOR_LIST,
+  type Folder,
+  type FolderColor,
+  type JournalResult,
+} from "@/lib/bookmark-store";
 
-interface JournalResult {
-  id: string;
-  title: string;
-  year: number;
-  source: string;
-  url: string;
-  authors: string;
-  snippet: string;
-  citationCount: number;
-  doi: string | null;
+// ── Utility ───────────────────────────────────────────────
+type ActiveFolder = "all" | "none" | string; // string = folder id
+
+// ── Sub-components ────────────────────────────────────────
+
+function FolderSidebarItem({
+  label,
+  count,
+  active,
+  icon,
+  color,
+  onClick,
+  onRename,
+  onDelete,
+}: {
+  label: string;
+  count: number;
+  active: boolean;
+  icon?: React.ReactNode;
+  color?: FolderColor;
+  onClick: () => void;
+  onRename?: (name: string) => void;
+  onDelete?: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [editVal, setEditVal] = useState(label);
+
+  const c = color ? FOLDER_COLORS[color] : null;
+
+  const commitRename = () => {
+    if (editVal.trim() && onRename) onRename(editVal.trim());
+    setEditing(false);
+  };
+
+  return (
+    <div
+      className={`group flex items-center gap-2 rounded-lg px-3 py-2 transition-colors cursor-pointer ${
+        active ? "bg-primary/10 text-primary" : "hover:bg-accent"
+      }`}
+      onClick={!editing ? onClick : undefined}
+    >
+      {/* Color dot or icon */}
+      {c ? (
+        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${c.dot}`} />
+      ) : (
+        <span className="shrink-0 text-muted-foreground">{icon}</span>
+      )}
+
+      {/* Label or edit input */}
+      {editing ? (
+        <input
+          autoFocus
+          value={editVal}
+          onChange={(e) => setEditVal(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commitRename();
+            if (e.key === "Escape") setEditing(false);
+          }}
+          onBlur={commitRename}
+          onClick={(e) => e.stopPropagation()}
+          className="min-w-0 flex-1 rounded border border-input bg-transparent px-1 py-0.5 text-sm focus:outline-none"
+        />
+      ) : (
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
+      )}
+
+      {/* Count badge */}
+      <span
+        className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-xs font-medium ${
+          active ? "bg-primary/20 text-primary" : "bg-muted text-muted-foreground"
+        }`}
+      >
+        {count}
+      </span>
+
+      {/* Actions (only on named folders) */}
+      {onRename && onDelete && !editing && (
+        <div
+          className="hidden shrink-0 items-center gap-0.5 group-hover:flex"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={() => { setEditVal(label); setEditing(true); }}
+            className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+            aria-label="Rename folder"
+          >
+            <Pencil className="h-3 w-3" />
+          </button>
+          <button
+            onClick={onDelete}
+            className="rounded p-0.5 text-muted-foreground hover:text-destructive"
+            aria-label="Delete folder"
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
+// ── Move folder dropdown ──────────────────────────────────
+function MoveFolderDropdown({
+  journalId,
+  currentFolderId,
+  folders,
+  onMove,
+}: {
+  journalId: string;
+  currentFolderId: string | undefined;
+  folders: Folder[];
+  onMove: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  const handleMove = (folderId: string | null) => {
+    moveToFolder(journalId, folderId);
+    setOpen(false);
+    onMove();
+  };
+
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-input bg-transparent px-3 text-sm font-medium transition-colors hover:bg-accent"
+      >
+        <MoveRight className="h-4 w-4" />
+        <span className="hidden sm:inline">Pindah</span>
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <>
+            <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 4 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 4 }}
+              transition={{ duration: 0.12 }}
+              className="absolute left-0 top-full z-50 mt-1.5 w-52 rounded-lg border border-border bg-popover p-1 shadow-lg"
+            >
+              <p className="px-3 py-1 text-xs font-medium text-muted-foreground">
+                Pindah ke folder:
+              </p>
+              {/* No folder */}
+              <button
+                onClick={() => handleMove(null)}
+                className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent ${
+                  !currentFolderId ? "text-primary font-medium" : ""
+                }`}
+              >
+                <FolderIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                Tanpa Folder
+                {!currentFolderId && <Check className="ml-auto h-3.5 w-3.5" />}
+              </button>
+              {folders.map((f) => {
+                const c = FOLDER_COLORS[f.color];
+                const isCurrent = currentFolderId === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    onClick={() => handleMove(f.id)}
+                    className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent ${
+                      isCurrent ? "text-primary font-medium" : ""
+                    }`}
+                  >
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${c.dot}`} />
+                    <span className="flex-1 truncate">{f.name}</span>
+                    {isCurrent && <Check className="h-3.5 w-3.5" />}
+                  </button>
+                );
+              })}
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// ── Create folder panel ───────────────────────────────────
+function CreateFolderPanel({ onCreated }: { onCreated: (f: Folder) => void }) {
+  const [name, setName]       = useState("");
+  const [color, setColor]     = useState<FolderColor>("blue");
+  const [open, setOpen]       = useState(false);
+
+  const handleCreate = () => {
+    if (!name.trim()) return;
+    const folder = createFolder(name.trim(), color);
+    onCreated(folder);
+    setName("");
+    setOpen(false);
+  };
+
+  if (!open) {
+    return (
+      <button
+        onClick={() => setOpen(true)}
+        className="flex w-full items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+      >
+        <FolderPlus className="h-4 w-4" />
+        Buat Folder Baru
+      </button>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2">
+      <input
+        autoFocus
+        type="text"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && handleCreate()}
+        placeholder="Nama folder..."
+        className="w-full rounded-md border border-input bg-transparent px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+      />
+      <div className="flex items-center gap-2">
+        <span className="text-xs text-muted-foreground">Warna:</span>
+        <div className="flex gap-1.5">
+          {FOLDER_COLOR_LIST.map((c) => (
+            <button
+              key={c}
+              onClick={() => setColor(c)}
+              className={`h-4 w-4 rounded-full transition-transform hover:scale-110 ${
+                FOLDER_COLORS[c].dot
+              } ${color === c ? "ring-2 ring-offset-1 ring-offset-card scale-110" : ""}`}
+            />
+          ))}
+        </div>
+      </div>
+      <div className="flex gap-1.5">
+        <button
+          onClick={handleCreate}
+          disabled={!name.trim()}
+          className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-md bg-primary px-2 text-xs font-medium text-primary-foreground disabled:opacity-40"
+        >
+          <Check className="h-3 w-3" /> Buat
+        </button>
+        <button
+          onClick={() => { setOpen(false); setName(""); }}
+          className="inline-flex h-7 items-center justify-center rounded-md border border-input bg-transparent px-2 text-xs font-medium hover:bg-accent"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Main page ─────────────────────────────────────────────
 export default function BookmarksPage() {
-  const [bookmarks, setBookmarks] = useState<JournalResult[]>([]);
-  const [mounted, setMounted] = useState(false);
+  const [bookmarks, setBookmarks]         = useState<JournalResult[]>([]);
+  const [folders, setFolders]             = useState<Folder[]>([]);
+  const [folderMap, setFolderMap]         = useState<Record<string, string>>({});
+  const [counts, setCounts]               = useState<Record<string, number>>({});
+  const [activeFolder, setActiveFolder]   = useState<ActiveFolder>("all");
+  const [mounted, setMounted]             = useState(false);
+
+  const refresh = useCallback(() => {
+    setBookmarks(getBookmarks());
+    setFolders(getFolders());
+    setFolderMap(getFolderMap());
+    setCounts(getFolderCounts());
+  }, []);
 
   useEffect(() => {
     setMounted(true);
-    const saved = localStorage.getItem("jf_bookmarks_data");
-    if (saved) setBookmarks(JSON.parse(saved));
-  }, []);
-
-  const removeBookmark = (id: string) => {
-    const next = bookmarks.filter((r) => r.id !== id);
-    setBookmarks(next);
-    localStorage.setItem("jf_bookmarks_data", JSON.stringify(next));
-    localStorage.setItem("jf_bookmarks", JSON.stringify(next.map((r) => r.id)));
-  };
+    refresh();
+  }, [refresh]);
 
   if (!mounted) return null;
 
+  const visibleJournals = getJournalsByFolder(activeFolder);
+  const allFolderIds = new Set(folders.map((f) => f.id));
+
+  const handleRemove = (id: string) => {
+    removeBookmark(id);
+    refresh();
+    // If active folder now empty, go to "all"
+    if (activeFolder !== "all" && getJournalsByFolder(activeFolder).length === 0) {
+      setActiveFolder("all");
+    }
+  };
+
+  const handleDeleteFolder = (folderId: string) => {
+    deleteFolder(folderId);
+    if (activeFolder === folderId) setActiveFolder("all");
+    refresh();
+  };
+
+  const handleRenameFolder = (folderId: string, name: string) => {
+    renameFolder(folderId, name);
+    refresh();
+  };
+
+  const handleFolderCreated = (folder: Folder) => {
+    refresh();
+    setActiveFolder(folder.id);
+  };
+
+  const handleMoved = () => {
+    refresh();
+  };
+
+  // ── Sidebar ──
+  const sidebar = (
+    <nav className="space-y-0.5">
+      <FolderSidebarItem
+        label="Semua Jurnal"
+        count={counts.all ?? 0}
+        active={activeFolder === "all"}
+        icon={<FolderOpen className="h-4 w-4" />}
+        onClick={() => setActiveFolder("all")}
+      />
+      {(counts.none ?? 0) > 0 && (
+        <FolderSidebarItem
+          label="Tanpa Folder"
+          count={counts.none ?? 0}
+          active={activeFolder === "none"}
+          icon={<FolderIcon className="h-4 w-4" />}
+          onClick={() => setActiveFolder("none")}
+        />
+      )}
+      {folders.length > 0 && (
+        <div className="my-1 h-px bg-border" />
+      )}
+      {folders.map((f) => (
+        <FolderSidebarItem
+          key={f.id}
+          label={f.name}
+          count={counts[f.id] ?? 0}
+          active={activeFolder === f.id}
+          color={f.color}
+          onClick={() => setActiveFolder(f.id)}
+          onRename={(name) => handleRenameFolder(f.id, name)}
+          onDelete={() => handleDeleteFolder(f.id)}
+        />
+      ))}
+      <div className="pt-1">
+        <CreateFolderPanel onCreated={handleFolderCreated} />
+      </div>
+    </nav>
+  );
+
+  // ── Folder display name ──
+  const activeFolderName =
+    activeFolder === "all"
+      ? "Semua Jurnal"
+      : activeFolder === "none"
+      ? "Tanpa Folder"
+      : (folders.find((f) => f.id === activeFolder)?.name ?? "");
+
+  const activeFolderColor =
+    activeFolder !== "all" && activeFolder !== "none"
+      ? folders.find((f) => f.id === activeFolder)?.color
+      : undefined;
+
   return (
-    <div className="container mx-auto max-w-4xl px-4 py-10">
-      <div className="mb-8">
-        <div className="flex flex-row items-center justify-between gap-2">
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Jurnal Tersimpan</h1>
-          <div className="flex items-center gap-2">
-            <BulkCitationExport items={bookmarks} />
-            <Link
-              href="/"
-              className="shrink-0 inline-flex h-8 items-center justify-center rounded-md border border-input bg-transparent px-3 text-xs sm:text-sm font-medium transition-colors hover:bg-accent"
-            >
-              ← Kembali Cari
-            </Link>
-          </div>
+    <div className="container mx-auto max-w-6xl px-4 py-8">
+      {/* ── Page header ── */}
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-2">
+            <Bookmark className="h-7 w-7 text-primary" />
+            Jurnal Tersimpan
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {bookmarks.length} jurnal · {folders.length} folder
+          </p>
         </div>
-        <p className="mt-1 text-sm sm:text-base text-muted-foreground">
-          {bookmarks.length} jurnal tersimpan di perangkat ini.
-        </p>
+        <div className="flex items-center gap-2">
+          <BulkCitationExport items={visibleJournals} />
+          <Link
+            href="/"
+            className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-transparent px-4 text-sm font-medium transition-colors hover:bg-accent"
+          >
+            ← Kembali Cari
+          </Link>
+        </div>
       </div>
 
       {bookmarks.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <Bookmark className="mb-4 h-12 w-12 text-muted-foreground/40" />
-          <p className="text-xl font-medium">Belum ada jurnal tersimpan</p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Simpan jurnal dari halaman pencarian dengan menekan tombol "Simpan".
+        <div className="flex flex-col items-center justify-center py-24 text-center">
+          <Bookmark className="mb-4 h-14 w-14 text-muted-foreground/30" />
+          <p className="text-xl font-semibold">Belum ada jurnal tersimpan</p>
+          <p className="mt-2 text-sm text-muted-foreground max-w-sm">
+            Simpan jurnal dari halaman pencarian dan kelompokkan ke dalam folder.
           </p>
           <Link
             href="/"
@@ -72,68 +437,176 @@ export default function BookmarksPage() {
           </Link>
         </div>
       ) : (
-        <div className="space-y-4">
-          <AnimatePresence>
-            {bookmarks.map((result, index) => (
-              <motion.article
-                key={result.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ delay: index * 0.04, duration: 0.25 }}
-                className="group rounded-xl border border-border bg-card p-6 transition-all duration-200 hover:border-primary/40 hover:shadow-md"
-              >
-                <h3 className="text-lg font-bold leading-snug group-hover:text-primary transition-colors">
-                  <a href={result.url} target="_blank" rel="noreferrer">
-                    {result.title}
-                  </a>
-                </h3>
+        <div className="flex gap-6">
+          {/* ── Desktop sidebar ── */}
+          <aside className="hidden md:block w-56 shrink-0">
+            <div className="sticky top-6 rounded-xl border border-border bg-card p-3">
+              {sidebar}
+            </div>
+          </aside>
 
-                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-                  <span className="font-medium text-foreground">{result.source}</span>
-                  {result.year && <><span>•</span><span>{result.year}</span></>}
-                  {result.citationCount > 0 && (
-                    <><span>•</span>
-                    <span className="flex items-center gap-1">
-                      <Quote className="h-3 w-3" /> {result.citationCount.toLocaleString()} sitasi
-                    </span></>
-                  )}
-                </div>
-
-                {result.authors && (
-                  <p className="mt-1 text-sm text-muted-foreground">{result.authors}</p>
-                )}
-
-                {result.snippet && result.snippet !== "Abstrak tidak tersedia." && (
-                  <p className="mt-3 text-sm leading-relaxed text-muted-foreground line-clamp-3">
-                    {result.snippet}…
-                  </p>
-                )}
-
-                <div className="mt-5 flex flex-wrap items-center gap-3">
-                  <a
-                    href={result.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                  >
-                    <ExternalLink className="mr-2 h-4 w-4" />
-                    Buka Jurnal
-                  </a>
-
+          {/* ── Main content ── */}
+          <div className="min-w-0 flex-1">
+            {/* Mobile: horizontal folder tabs */}
+            <div className="mb-4 flex gap-1.5 overflow-x-auto pb-1 md:hidden">
+              {[
+                { id: "all" as ActiveFolder,  label: "Semua", count: counts.all ?? 0 },
+                ...(counts.none > 0 ? [{ id: "none" as ActiveFolder, label: "Tanpa Folder", count: counts.none }] : []),
+                ...folders.map((f) => ({
+                  id: f.id as ActiveFolder,
+                  label: f.name,
+                  count: counts[f.id] ?? 0,
+                  color: f.color,
+                })),
+              ].map((tab) => {
+                const isActive = activeFolder === tab.id;
+                const c = "color" in tab && tab.color ? FOLDER_COLORS[tab.color as FolderColor] : null;
+                return (
                   <button
-                    onClick={() => removeBookmark(result.id)}
-                    className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 bg-transparent px-4 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
+                    key={tab.id}
+                    onClick={() => setActiveFolder(tab.id)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                      isActive
+                        ? "bg-primary text-primary-foreground"
+                        : "border border-border bg-card hover:bg-accent"
+                    }`}
                   >
-                    <BookmarkX className="mr-2 h-4 w-4" />
-                    Hapus
+                    {c && <span className={`h-2 w-2 rounded-full ${c.dot}`} />}
+                    {tab.label}
+                    <span
+                      className={`rounded-full px-1 py-0.5 text-xs ${
+                        isActive ? "bg-white/20" : "bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
                   </button>
+                );
+              })}
+            </div>
 
-                  <CitationExport item={result} />
+            {/* Mobile: create folder */}
+            <div className="mb-4 md:hidden">
+              <CreateFolderPanel onCreated={handleFolderCreated} />
+            </div>
+
+            {/* Active folder heading */}
+            <div className="mb-4 flex items-center gap-2">
+              {activeFolderColor && (
+                <span
+                  className={`h-3 w-3 rounded-full ${FOLDER_COLORS[activeFolderColor].dot}`}
+                />
+              )}
+              <h2 className="text-lg font-bold">{activeFolderName}</h2>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+              <span className="text-sm text-muted-foreground">
+                {visibleJournals.length} jurnal
+              </span>
+            </div>
+
+            {/* Journal cards */}
+            {visibleJournals.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 text-center rounded-xl border border-dashed border-border">
+                <FolderIcon className="mb-3 h-10 w-10 text-muted-foreground/30" />
+                <p className="text-sm text-muted-foreground">
+                  Belum ada jurnal di folder ini.
+                </p>
+              </div>
+            ) : (
+              <AnimatePresence>
+                <div className="space-y-4">
+                  {visibleJournals.map((result, index) => {
+                    const fid = folderMap[result.id];
+                    const folder = fid ? folders.find((f) => f.id === fid) : undefined;
+                    const c = folder ? FOLDER_COLORS[folder.color] : null;
+
+                    return (
+                      <motion.article
+                        key={result.id}
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, x: -20 }}
+                        transition={{ delay: index * 0.04, duration: 0.22 }}
+                        className="group rounded-xl border border-border bg-card p-5 transition-all duration-200 hover:border-primary/30 hover:shadow-md"
+                      >
+                        {/* Folder badge */}
+                        {folder && c && (
+                          <div className="mb-2">
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${c.badge} ${c.text}`}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${c.dot}`} />
+                              {folder.name}
+                            </span>
+                          </div>
+                        )}
+
+                        <h3 className="text-base sm:text-lg font-bold leading-snug group-hover:text-primary transition-colors">
+                          <a href={result.url} target="_blank" rel="noreferrer">
+                            {result.title}
+                          </a>
+                        </h3>
+
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+                          <span className="font-medium text-foreground">{result.source}</span>
+                          {result.year > 0 && <><span>•</span><span>{result.year}</span></>}
+                          {result.citationCount > 0 && (
+                            <><span>•</span>
+                            <span className="flex items-center gap-1">
+                              <Quote className="h-3 w-3" /> {result.citationCount.toLocaleString()} sitasi
+                            </span></>
+                          )}
+                        </div>
+
+                        {result.authors && (
+                          <p className="mt-1 text-sm text-muted-foreground">{result.authors}</p>
+                        )}
+
+                        {result.snippet && result.snippet !== "Abstrak tidak tersedia." && (
+                          <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground line-clamp-3">
+                            {result.snippet}…
+                          </p>
+                        )}
+
+                        {/* Note editor */}
+                        <NoteEditor journalId={result.id} />
+
+                        {/* Action row */}
+                        <div className="mt-4 flex flex-wrap items-center gap-2">
+                          <a
+                            href={result.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                          >
+                            <ExternalLink className="mr-2 h-4 w-4" />
+                            Buka Jurnal
+                          </a>
+
+                          <MoveFolderDropdown
+                            journalId={result.id}
+                            currentFolderId={fid}
+                            folders={folders}
+                            onMove={handleMoved}
+                          />
+
+                          <CitationExport item={result} />
+
+                          <button
+                            onClick={() => handleRemove(result.id)}
+                            className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 bg-transparent px-3 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
+                          >
+                            <BookmarkX className="mr-1.5 h-4 w-4" />
+                            Hapus
+                          </button>
+                        </div>
+                      </motion.article>
+                    );
+                  })}
                 </div>
-              </motion.article>
-            ))}
-          </AnimatePresence>
+              </AnimatePresence>
+            )}
+          </div>
         </div>
       )}
     </div>

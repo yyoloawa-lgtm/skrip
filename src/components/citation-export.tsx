@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { FileDown, Copy, BookOpen, Check, ChevronDown } from "lucide-react";
 
 interface JournalResult {
@@ -90,7 +90,9 @@ function downloadFile(content: string, filename: string, mimeType: string) {
 export function CitationExport({ item }: { item: JournalResult }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [dropdownAlign, setDropdownAlign] = useState<"left" | "right">("right");
   const ref = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
 
   // Close on outside click
   useEffect(() => {
@@ -119,20 +121,44 @@ export function CitationExport({ item }: { item: JournalResult }) {
   };
 
   const handleMendeley = () => {
-    // Mendeley Web Importer uses DOI when available, otherwise URL
+    // Mendeley Web Importer uses DOI when available, otherwise URL.
+    // We use an anchor element with rel="noreferrer" instead of window.open()
+    // so the Referer header is NOT sent — this fixes the issue where Mendeley
+    // blocks requests coming from known external production domains (e.g. Vercel).
+    let mendeleyUrl: string;
     if (item.doi) {
       const cleanDoi = item.doi.replace("https://doi.org/", "");
-      window.open(`https://www.mendeley.com/import/?doi=${encodeURIComponent(cleanDoi)}`, "_blank");
+      mendeleyUrl = `https://www.mendeley.com/import/?doi=${encodeURIComponent(cleanDoi)}`;
     } else {
-      window.open(`https://www.mendeley.com/import/?url=${encodeURIComponent(item.url)}`, "_blank");
+      mendeleyUrl = `https://www.mendeley.com/import/?url=${encodeURIComponent(item.url)}`;
     }
+
+    const a = document.createElement("a");
+    a.href = mendeleyUrl;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+
     setOpen(false);
   };
+
+  const handleToggle = useCallback(() => {
+    if (!open && btnRef.current) {
+      // Compute whether the button is closer to left or right edge of viewport
+      const rect = btnRef.current.getBoundingClientRect();
+      const midpoint = window.innerWidth / 2;
+      setDropdownAlign(rect.left < midpoint ? "left" : "right");
+    }
+    setOpen((prev) => !prev);
+  }, [open]);
 
   return (
     <div className="relative" ref={ref}>
       <button
-        onClick={() => setOpen(!open)}
+        ref={btnRef}
+        onClick={handleToggle}
         className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-transparent px-3 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground gap-1.5"
         aria-label="Ekspor sitasi"
       >
@@ -146,7 +172,11 @@ export function CitationExport({ item }: { item: JournalResult }) {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full z-50 mt-1.5 w-56 rounded-lg border border-border bg-popover p-1 shadow-lg animate-in fade-in-0 zoom-in-95 slide-in-from-top-2">
+        <div
+          className={`absolute top-full z-50 mt-1.5 w-56 rounded-lg border border-border bg-popover p-1 shadow-lg animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 ${
+            dropdownAlign === "left" ? "left-0" : "right-0"
+          }`}
+        >
           <button
             onClick={handleRIS}
             className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-colors hover:bg-accent"

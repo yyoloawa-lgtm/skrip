@@ -6,20 +6,17 @@ import { SearchBar } from "@/components/search-bar";
 import { Bookmark, BookmarkCheck, ExternalLink, Quote, ChevronLeft, ChevronRight } from "lucide-react";
 import { CitationExport } from "@/components/citation-export";
 import { addToSearchHistory } from "@/components/search-history";
+import { SaveModal } from "@/components/save-modal";
+import {
+  getBookmarkIds,
+  saveBookmark,
+  removeBookmark,
+  type JournalResult,
+} from "@/lib/bookmark-store";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 
-interface JournalResult {
-  id: string;
-  title: string;
-  year: number;
-  source: string;
-  url: string;
-  authors: string;
-  snippet: string;
-  citationCount: number;
-  doi: string | null;
-}
+// JournalResult is imported from @/lib/bookmark-store
 
 function SkeletonCard() {
   return (
@@ -53,7 +50,8 @@ export default function SearchContent() {
   const [error, setError] = useState("");
   const [totalCount, setTotalCount] = useState(0);
   const [currentPage, setCurrentPage] = useState(pageParam);
-  const [bookmarks, setBookmarks] = useState<string[]>([]);
+  const [bookmarks, setBookmarks]       = useState<string[]>([]);
+  const [savingJournal, setSavingJournal] = useState<JournalResult | null>(null);
 
   const [translatedMeta, setTranslatedMeta] = useState<{
     originalQuery: string;
@@ -64,10 +62,9 @@ export default function SearchContent() {
   const PER_PAGE = 20;
   const totalPages = Math.min(Math.ceil(totalCount / PER_PAGE), 100); // Max pages
 
-  // Load bookmarks from localStorage
+  // Load bookmarks from store
   useEffect(() => {
-    const saved = localStorage.getItem("jf_bookmarks");
-    if (saved) setBookmarks(JSON.parse(saved));
+    setBookmarks(getBookmarkIds());
   }, []);
 
   // Sync current page when query changes
@@ -122,23 +119,22 @@ export default function SearchContent() {
     window.history.pushState({}, "", url.toString());
   };
 
-  const toggleBookmark = (result: JournalResult) => {
-    const saved = localStorage.getItem("jf_bookmarks_data");
-    const savedData: JournalResult[] = saved ? JSON.parse(saved) : [];
-
+  const handleSaveClick = (result: JournalResult) => {
     if (bookmarks.includes(result.id)) {
-      const next = bookmarks.filter((id) => id !== result.id);
-      const nextData = savedData.filter((r) => r.id !== result.id);
-      setBookmarks(next);
-      localStorage.setItem("jf_bookmarks", JSON.stringify(next));
-      localStorage.setItem("jf_bookmarks_data", JSON.stringify(nextData));
+      // Already saved — remove directly
+      removeBookmark(result.id);
+      setBookmarks((prev) => prev.filter((id) => id !== result.id));
     } else {
-      const next = [...bookmarks, result.id];
-      const nextData = [...savedData, result];
-      setBookmarks(next);
-      localStorage.setItem("jf_bookmarks", JSON.stringify(next));
-      localStorage.setItem("jf_bookmarks_data", JSON.stringify(nextData));
+      // Open folder picker modal
+      setSavingJournal(result);
     }
+  };
+
+  const handleSaveConfirm = (folderId: string | null) => {
+    if (!savingJournal) return;
+    saveBookmark(savingJournal, folderId);
+    setBookmarks((prev) => [...prev, savingJournal.id]);
+    setSavingJournal(null);
   };
 
   const searchTypeLabel: Record<string, string> = {
@@ -299,7 +295,7 @@ export default function SearchContent() {
                     )}
 
                     <button
-                      onClick={() => toggleBookmark(result)}
+                      onClick={() => handleSaveClick(result)}
                       className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-transparent px-4 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
                       aria-label={bookmarks.includes(result.id) ? "Hapus bookmark" : "Simpan bookmark"}
                     >
@@ -357,6 +353,15 @@ export default function SearchContent() {
             </div>
           )}
         </div>
+      )}
+
+      {/* Save to folder modal */}
+      {savingJournal && (
+        <SaveModal
+          journal={savingJournal}
+          onConfirm={handleSaveConfirm}
+          onClose={() => setSavingJournal(null)}
+        />
       )}
     </div>
   );
