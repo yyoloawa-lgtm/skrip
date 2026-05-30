@@ -15,6 +15,9 @@ import {
   X,
   ChevronRight,
   MoveRight,
+  LayoutGrid,
+  Columns,
+  FileText,
 } from "lucide-react";
 import { CitationExport, BulkCitationExport } from "@/components/citation-export";
 import { NoteEditor } from "@/components/note-editor";
@@ -34,6 +37,11 @@ import {
   moveToFolder,
   FOLDER_COLORS,
   FOLDER_COLOR_LIST,
+  getResearchGridMap,
+  classifyJournal,
+  GRID_CATEGORIES,
+  getNote,
+  type GridCategory,
   type Folder,
   type FolderColor,
   type JournalResult,
@@ -290,6 +298,73 @@ function CreateFolderPanel({ onCreated }: { onCreated: (f: Folder) => void }) {
   );
 }
 
+// ── Custom Dropdown for Research Grid ─────────────────────
+function GridClassDropdown({
+  journalId,
+  currentCategory,
+  onChange,
+}: {
+  journalId: string;
+  currentCategory: GridCategory;
+  onChange: (category: GridCategory) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  const categoriesList: { id: GridCategory; label: string; dot: string }[] = [
+    { id: "unread", label: "Belum Dibaca", dot: "bg-slate-400" },
+    { id: "teori", label: "Teori Utama (Bab 2)", dot: "bg-blue-500" },
+    { id: "metode", label: "Metode (Bab 3)", dot: "bg-purple-500" },
+    { id: "pembanding", label: "Hasil Pembanding (Bab 4)", dot: "bg-emerald-500" },
+  ];
+
+  const activeCat = categoriesList.find((c) => c.id === currentCategory) || categoriesList[0];
+
+  return (
+    <div className="relative flex-1">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-1.5 rounded border border-input bg-card px-2 py-1 text-[10px] font-medium shadow-sm hover:bg-accent text-left h-7 cursor-pointer text-foreground"
+      >
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${activeCat.dot}`} />
+        <span className="flex-1 truncate">{activeCat.label}</span>
+        <span className="text-[7px] text-muted-foreground">▼</span>
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <>
+            <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 4 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 4 }}
+              transition={{ duration: 0.1 }}
+              className="absolute left-0 bottom-full z-50 mb-1.5 w-44 rounded-md border border-border bg-popover p-1 shadow-lg"
+            >
+              {categoriesList.map((cat) => (
+                <button
+                  key={cat.id}
+                  onClick={() => {
+                    onChange(cat.id);
+                    setOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-[10px] text-left transition-colors hover:bg-accent cursor-pointer ${
+                    currentCategory === cat.id ? "text-primary font-semibold bg-primary/5" : "text-foreground"
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${cat.dot}`} />
+                  <span className="flex-1 truncate">{cat.label}</span>
+                  {currentCategory === cat.id && <span className="text-primary text-[8px] ml-auto">✓</span>}
+                </button>
+              ))}
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 // ── Main page ─────────────────────────────────────────────
 export default function BookmarksPage() {
   const [bookmarks, setBookmarks]         = useState<JournalResult[]>([]);
@@ -297,6 +372,8 @@ export default function BookmarksPage() {
   const [folderMap, setFolderMap]         = useState<Record<string, string>>({});
   const [counts, setCounts]               = useState<Record<string, number>>({});
   const [activeFolder, setActiveFolder]   = useState<ActiveFolder>("all");
+  const [viewMode, setViewMode]           = useState<"folders" | "grid">("folders");
+  const [gridMap, setGridMap]             = useState<Record<string, GridCategory>>({});
   const [mounted, setMounted]             = useState(false);
 
   const refresh = useCallback(() => {
@@ -304,6 +381,7 @@ export default function BookmarksPage() {
     setFolders(getFolders());
     setFolderMap(getFolderMap());
     setCounts(getFolderCounts());
+    setGridMap(getResearchGridMap());
   }, []);
 
   useEffect(() => {
@@ -411,7 +489,33 @@ export default function BookmarksPage() {
             {bookmarks.length} jurnal · {folders.length} folder
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* View Mode Toggle */}
+          {bookmarks.length > 0 && (
+            <div className="flex rounded-lg border border-border p-1 bg-muted/40 mr-2">
+              <button
+                onClick={() => setViewMode("folders")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                  viewMode === "folders"
+                    ? "bg-background shadow text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" /> Folder
+              </button>
+              <button
+                onClick={() => setViewMode("grid")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                  viewMode === "grid"
+                    ? "bg-background shadow text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Columns className="h-3.5 w-3.5" /> Papan Penelitian
+              </button>
+            </div>
+          )}
+          
           <BulkCitationExport items={visibleJournals} />
           <Link
             href="/"
@@ -436,7 +540,83 @@ export default function BookmarksPage() {
             Mulai Mencari
           </Link>
         </div>
+      ) : viewMode === "grid" ? (
+        // ── Kanban Research Grid View ──
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
+          {(["unread", "teori", "metode", "pembanding"] as GridCategory[]).map((colId) => {
+            const colInfo = GRID_CATEGORIES[colId];
+            const colJournals = bookmarks.filter((j) => (gridMap[j.id] || "unread") === colId);
+
+            return (
+              <div
+                key={colId}
+                className={`flex flex-col rounded-xl border-t-4 border border-border p-4 shadow-sm ${colInfo.color} min-h-[450px]`}
+              >
+                <div className="mb-2 flex items-center justify-between">
+                  <h3 className="font-bold text-sm text-foreground">{colInfo.label}</h3>
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
+                    {colJournals.length}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground mb-4 leading-relaxed">{colInfo.desc}</p>
+
+                <div className="flex-1 space-y-3">
+                  {colJournals.length === 0 ? (
+                    <div className="flex h-32 flex-col items-center justify-center rounded-lg border border-dashed border-border/60 text-center p-3 bg-card/20">
+                      <span className="text-xs text-muted-foreground/60">Kosong</span>
+                    </div>
+                  ) : (
+                    colJournals.map((journal) => (
+                      <div
+                        key={journal.id}
+                        className="rounded-lg border border-border bg-card p-3.5 shadow-sm hover:border-primary/30 transition-all space-y-2.5"
+                      >
+                        <h4 className="text-xs font-bold leading-snug line-clamp-2 hover:text-primary transition-colors">
+                          <a href={journal.url} target="_blank" rel="noreferrer">
+                            {journal.title}
+                          </a>
+                        </h4>
+                        
+                        <div className="flex items-center justify-between gap-1 text-[10px] text-muted-foreground">
+                          <span className="truncate max-w-[90px] font-medium">{journal.source}</span>
+                          <span>{journal.year > 0 ? journal.year : ""}</span>
+                        </div>
+
+                        {/* Note preview if exists */}
+                        {getNote(journal.id) && (
+                          <div className="rounded bg-primary/5 p-2 text-[10px] text-muted-foreground italic line-clamp-2 border border-primary/10">
+                            "{getNote(journal.id)}"
+                          </div>
+                        )}
+
+                        <div className="pt-1 flex items-center gap-1.5">
+                          <GridClassDropdown
+                            journalId={journal.id}
+                            currentCategory={colId}
+                            onChange={(category) => {
+                              classifyJournal(journal.id, category);
+                              refresh();
+                            }}
+                          />
+
+                          <button
+                            onClick={() => handleRemove(journal.id)}
+                            className="p-1 rounded border border-border text-muted-foreground hover:text-destructive hover:bg-destructive/5 cursor-pointer"
+                            title="Hapus bookmark"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       ) : (
+        // ── Default Folder Sidebar/Cards View ──
         <div className="flex gap-6">
           {/* ── Desktop sidebar ── */}
           <aside className="hidden md:block w-56 shrink-0">

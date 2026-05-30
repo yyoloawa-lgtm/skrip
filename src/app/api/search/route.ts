@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import axios from "axios";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { hfChat } from "@/lib/hf-client";
 
 // Helper: decode OpenAlex inverted abstract to plain text
 function decodeAbstract(invertedIndex: Record<string, number[]> | null): string {
@@ -18,35 +18,28 @@ function decodeAbstract(invertedIndex: Record<string, number[]> | null): string 
     .slice(0, 300);
 }
 
-// Initialize Gemini (Gemini 1.5 Flash has a very high free limit: 15 req/min, 1500 req/day)
-const genAI = process.env.GEMINI_API_KEY ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY) : null;
+// In-memory cache for fast subsequent searches
+const searchCache = new Map<string, { data: any; expiry: number }>();
+const CACHE_TTL = 1000 * 60 * 10; // Cache for 10 minutes
 
 async function translateQueryWithAI(rawQuery: string): Promise<string> {
-  if (!genAI) return rawQuery; // Fallback if no API key
+  if (!process.env.HF_TOKEN) return rawQuery;
   try {
-    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-    const prompt = `Anda adalah asisten akademik. Pengguna mengetik kalimat ini di mesin pencari jurnal:
-"${rawQuery}"
-
-Tugas Anda:
-Terjemahkan kalimat di atas menjadi 1-3 kata kunci akademis singkat (bahasa Indonesia) yang sangat akurat untuk dicari di database jurnal.
-Abaikan bahasa gaul, kata sambung, angka bab (seperti "bab 3", "bab 2"), atau kata tanya.
-Hanya balas dengan kata kunci tersebut. Jangan beri penjelasan apapun.
-
-Contoh:
-Input: "gimana cara ngurusin sampah plastik di desa"
-Output: pengelolaan limbah plastik pedesaan
-
-Input: "bab 3 tentang sampah"
-Output: pengelolaan sampah OR metode penelitian sampah
-`;
-
-    const result = await model.generateContent(prompt);
-    const text = result.response.text().trim();
-    return text.replace(/^["']|["']$/g, '');
+    const text = await hfChat([
+      {
+        role: "system",
+        content:
+          "Anda adalah asisten akademik. Ubah input pengguna menjadi 1-3 kata kunci akademis singkat dalam bahasa Indonesia untuk dicari di database jurnal. Abaikan bahasa gaul, kata sambung, angka bab, dan kata tanya. Balas HANYA dengan kata kunci, tanpa penjelasan.",
+      },
+      {
+        role: "user",
+        content: rawQuery,
+      },
+    ], { max_tokens: 60, temperature: 0.1 });
+    return text.replace(/^[\"']|[\"']$/g, "").trim() || rawQuery;
   } catch (error) {
-    console.error("Gemini AI Translation Error:", error);
-    return rawQuery; // Fallback to original
+    console.error("HF AI Translation Error:", error);
+    return rawQuery;
   }
 }
 
@@ -54,13 +47,27 @@ export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   let query = searchParams.get("q");
   const page = searchParams.get("page") || "1";
-  const startYear = searchParams.get("startYear");
-  const endYear = searchParams.get("endYear");
+  let startYear = searchParams.get("startYear");
+  let endYear = searchParams.get("endYear");
   const searchType = searchParams.get("type") || "default"; // default | title | abstract
   const useAI = searchParams.get("ai") !== "false";
 
+  // Sanitize year filters to ensure they are valid 4-digit years
+  if (startYear && !/^\d{4}$/.test(startYear)) startYear = null;
+  if (endYear && !/^\d{4}$/.test(endYear)) endYear = null;
+
+  const pageParam = searchParams.get("page") || "1";
+  const pageNum = Math.max(1, parseInt(pageParam, 10) || 1);
+
   if (!query) {
     return NextResponse.json({ error: "Query is required" }, { status: 400 });
+  }
+
+  // Check cache first
+  const cacheKey = `${query}_${pageNum}_${startYear || ""}_${endYear || ""}_${searchType}_${useAI}`;
+  const cachedResponse = searchCache.get(cacheKey);
+  if (cachedResponse && Date.now() < cachedResponse.expiry) {
+    return NextResponse.json(cachedResponse.data);
   }
 
   let originalQuery = query;
@@ -103,7 +110,7 @@ export async function GET(request: NextRequest) {
     const openAlexPromise = axios.get("https://api.openalex.org/works", {
       params: {
         filter: filterString,
-        page,
+        page: pageNum,
         per_page: 10,
         sort: "relevance_score:desc",
       },
@@ -115,7 +122,7 @@ export async function GET(request: NextRequest) {
     // --- Fetch Crossref ---
     const crossrefParams: any = {
       rows: 10,
-      offset: (parseInt(page as string) - 1) * 10,
+      offset: (pageNum - 1) * 10,
       select: "DOI,title,author,published,container-title,URL,is-referenced-by-count,abstract"
     };
 
@@ -219,18 +226,28 @@ export async function GET(request: NextRequest) {
 
     const totalCount = (openAlexData.meta?.count || 0) + (crossrefData["total-results"] || 0);
 
-    return NextResponse.json({
+    const responseData = {
       results: mergedResults,
       meta: {
         count: totalCount,
-        page: parseInt(page as string),
+        page: pageNum,
         per_page: 20,
         originalQuery: originalQuery,
         actualQuery: query,
         translatedByAI: translatedByAI,
         requestedBab: requestedBab // We can pass this back to UI if needed
       },
-    });
+    };
+
+    // Clean up cache to prevent memory leaks if it gets too large
+    if (searchCache.size > 500) {
+      searchCache.clear();
+    }
+
+    // Save to cache
+    searchCache.set(cacheKey, { data: responseData, expiry: Date.now() + CACHE_TTL });
+
+    return NextResponse.json(responseData);
   } catch (error) {
     console.error("API Fetch Error:", error);
     return NextResponse.json({ error: "Failed to fetch data" }, { status: 500 });

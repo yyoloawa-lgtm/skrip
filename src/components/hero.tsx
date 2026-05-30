@@ -118,7 +118,7 @@ export function Hero() {
           className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/60 px-3 py-1.5 text-xs sm:text-sm text-muted-foreground max-w-full overflow-hidden"
         >
           <Heart className="h-3.5 w-3.5 shrink-0 text-primary fill-primary" />
-          <span className="truncate">Dibuat khusus untuk Mega Pratiwi &nbsp;🌸</span>
+          <span className="truncate">Dibuat khusus untuk Mega Pratiwi &nbsp;</span>
         </motion.div>
 
         <h1 className="text-3xl font-extrabold tracking-tight sm:text-5xl md:text-6xl lg:text-7xl min-h-[120px] sm:min-h-[160px] md:min-h-[220px] flex items-center justify-center flex-wrap gap-x-2">
@@ -158,7 +158,7 @@ export function Hero() {
           { label: "Jurnal tersedia", value: "250M+", icon: "📚" },
           { label: "Gratis selamanya", value: "100%", icon: "🎁" },
           { label: "Dibuat dengan", value: "Cinta", icon: "❤️" },
-          { label: "Khusus untuk", value: "Mega Pratiwi", icon: "🌸" },
+          { label: "Khusus untuk", value: "Mega Pratiwi", icon: "👧🏻" },
         ].map((stat) => (
           <div key={stat.label} className="flex flex-col items-center gap-0.5">
             <span className="text-lg">{stat.icon}</span>

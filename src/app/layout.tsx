@@ -4,6 +4,7 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Navbar } from "@/components/navbar";
 import { LivePet } from "@/components/live-pet";
+import { AccessGate } from "@/components/access-gate";
 
 const outfit = Outfit({
   variable: "--font-outfit",
@@ -38,11 +39,13 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <Navbar />
-          <main className="flex-1 flex flex-col">
-            {children}
-          </main>
-          <LivePet />
+          <AccessGate>
+            <Navbar />
+            <main className="flex-1 flex flex-col">
+              {children}
+            </main>
+            <LivePet />
+          </AccessGate>
         </ThemeProvider>
       </body>
     </html>

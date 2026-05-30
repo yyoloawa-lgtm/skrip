@@ -72,6 +72,10 @@ function read<T>(key: string, fallback: T): T {
 function write<T>(key: string, value: T): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("storage"));
+      window.dispatchEvent(new Event("jf_bookmarks_updated"));
+    }
   } catch {
     // storage quota exceeded — fail silently
   }
@@ -229,3 +233,112 @@ export function setNote(journalId: string, note: string): void {
   }
   write(KEY_NOTES, notes);
 }
+
+// ── Research Grid / Board Columns ─────────────────────────
+const KEY_RESEARCH_GRID = "jf_research_grid"; // { [journalId]: 'teori' | 'metode' | 'pembanding' }
+
+export type GridCategory = "unread" | "teori" | "metode" | "pembanding";
+
+export const GRID_CATEGORIES: Record<GridCategory, { label: string; color: string; desc: string }> = {
+  unread: {
+    label: "Belum Dibaca",
+    color: "border-t-slate-400 bg-slate-500/5",
+    desc: "Referensi baru yang belum dibaca mendalam"
+  },
+  teori: {
+    label: "Teori Utama",
+    color: "border-t-blue-500 bg-blue-500/5",
+    desc: "Bahan untuk landasan teori di Bab 2"
+  },
+  metode: {
+    label: "Metode Serupa",
+    color: "border-t-purple-500 bg-purple-500/5",
+    desc: "Referensi metodologi untuk Bab 3"
+  },
+  pembanding: {
+    label: "Hasil Pembanding",
+    color: "border-t-emerald-500 bg-emerald-500/5",
+    desc: "Data pendukung pembahasan di Bab 4"
+  }
+};
+
+export function getResearchGridMap(): Record<string, GridCategory> {
+  return read<Record<string, GridCategory>>(KEY_RESEARCH_GRID, {});
+}
+
+export function classifyJournal(journalId: string, category: GridCategory): void {
+  const map = getResearchGridMap();
+  map[journalId] = category;
+  write(KEY_RESEARCH_GRID, map);
+}
+
+// ── Surprise Letters (Kotak Surat Mega) ────────────────────
+const KEY_READ_LETTERS = "jf_read_letters";
+
+export interface SurpriseLetter {
+  id: string;
+  targetCount: number;
+  title: string;
+  message: string;
+  sticker: string;
+}
+
+export const SURPRISE_LETTERS: SurpriseLetter[] = [
+  {
+    id: "letter-1",
+    targetCount: 1,
+    title: "Langkah Awal 🌸",
+    message: "Hore! Referensi pertama berhasil disimpan. Langkah kecil ini adalah awal dari selesainya skripsimu. Mas bangga sama sayang, semangat ya!",
+    sticker: "🌱"
+  },
+  {
+    id: "letter-2",
+    targetCount: 3,
+    title: "Makin Dekat 📚",
+    message: "Tiga jurnal tersimpan! Sayang keren banget, fokusnya luar biasa hari ini. Jangan lupa minum air putih dan istirahatkan mata sejenak ya. Mas selalu dukung sayang.",
+    sticker: "☕"
+  },
+  {
+    id: "letter-3",
+    targetCount: 5,
+    title: "Setengah Jalan Bab 2 ✨",
+    message: "Sudah ada 5 bahan bacaan! Kumpulan teori ini bakal bikin Bab 2 sayang makin kokoh dan mantap saat bimbingan nanti. Semangat terus sayangku!",
+    sticker: "💖"
+  },
+  {
+    id: "letter-4",
+    targetCount: 8,
+    title: "Pejuang Skripsi Hebat 🎓",
+    message: "8 jurnal! Mega hebat sekali. Mas tahu menulis skripsi itu kadang bikin lelah dan pusing, tapi mas yakin Mega pasti bisa menyelesaikannya dengan sangat baik.",
+    sticker: "🌟"
+  },
+  {
+    id: "letter-5",
+    targetCount: 12,
+    title: "Master Referensi 🏆",
+    message: "Wow, 12 referensi! Sayang sudah mengumpulkan pustaka yang lengkap banget. Tinggal dirangkai pelan-pelan ya. Setelah ini kita cari makan enak yuk, biar sayang gak stres!",
+    sticker: "🍕"
+  }
+];
+
+export function getReadLetterIds(): string[] {
+  return read<string[]>(KEY_READ_LETTERS, []);
+}
+
+export function markLetterAsRead(id: string): void {
+  const readIds = getReadLetterIds();
+  if (!readIds.includes(id)) {
+    write(KEY_READ_LETTERS, [...readIds, id]);
+  }
+}
+
+export function getUnlockedLettersCount(bookmarksCount: number): number {
+  return SURPRISE_LETTERS.filter((letter) => bookmarksCount >= letter.targetCount).length;
+}
+
+export function getUnreadLettersCount(bookmarksCount: number): number {
+  const readIds = getReadLetterIds();
+  const unlocked = SURPRISE_LETTERS.filter((letter) => bookmarksCount >= letter.targetCount);
+  return unlocked.filter((l) => !readIds.includes(l.id)).length;
+}
+

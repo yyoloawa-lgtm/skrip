@@ -199,6 +199,32 @@ export function LivePet() {
       const distance = Math.sqrt(diffX ** 2 + diffY ** 2);
 
       if (distance < nekoSpeed || distance < 48) {
+        // Shift if too close / covering the cursor (block it from blocking mouse)
+        if (distance < 38) {
+          let pushX = diffX;
+          let pushY = diffY;
+
+          // If the cat is below the cursor (pushY > 0), force it upwards (pushY < 0)
+          if (pushY > 0) {
+            pushY = -Math.max(Math.abs(pushY), 25);
+          }
+
+          // If horizontally too centered, push it left or right
+          if (Math.abs(pushX) < 10) {
+            pushX = nekoPosX < window.innerWidth / 2 ? 35 : -35;
+          }
+
+          const pushDist = Math.sqrt(pushX ** 2 + pushY ** 2) || 1;
+          nekoPosX = mousePosX + (pushX / pushDist) * 45;
+          nekoPosY = mousePosY + (pushY / pushDist) * 45;
+
+          // Clamp to viewport
+          nekoPosX = Math.min(Math.max(16, nekoPosX), window.innerWidth - 16);
+          nekoPosY = Math.min(Math.max(16, nekoPosY), window.innerHeight - 16);
+
+          neko.style.left = `${nekoPosX - 16}px`;
+          neko.style.top  = `${nekoPosY - 16}px`;
+        }
         idle();
         return;
       }
